@@ -1,0 +1,87 @@
+fullnameOverride: kps
+
+# Control-plane endpoints are not scrapeable in kind.
+kubeEtcd: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeProxy: { enabled: false }
+
+defaultRules:
+  rules:
+    # Our own TargetDown (monitored site down) lives in platform/manifests.
+    general: false
+
+prometheus:
+  prometheusSpec:
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    retention: 2d
+    scrapeInterval: 30s
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { memory: 1536Mi }
+
+prometheusOperator:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { memory: 64Mi }
+
+alertmanager:
+  alertmanagerSpec:
+    storage: {}
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: ntfy
+      group_by: [alertname, namespace]
+      group_wait: 20s
+      group_interval: 5m
+      repeat_interval: 4h
+      routes:
+        - receiver: "null"
+          matchers: ['alertname=~"Watchdog|InfoInhibitor"']
+    receivers:
+      - name: "null"
+      - name: ntfy
+        webhook_configs:
+          # Bridge in platform/manifests turns Alertmanager JSON into ntfy messages.
+          - url: http://ntfy-bridge.monitoring.svc:8080/alert
+            send_resolved: true
+    inhibit_rules: []
+
+grafana:
+  enabled: true
+  adminPassword: ""   # chart generates a random one into the kps-grafana Secret
+  persistence: { enabled: false }
+  resources:
+    requests: { cpu: 20m, memory: 128Mi }
+    limits: { memory: 384Mi }
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki.logging.svc:3100
+      jsonData:
+        maxLines: 1000
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL

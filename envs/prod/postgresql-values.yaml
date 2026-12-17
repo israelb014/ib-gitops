@@ -1,0 +1,30 @@
+# Bitnami PostgreSQL 16 for ib-status-prod (versioned images moved to bitnamilegacy).
+image:
+  registry: docker.io
+  repository: bitnamilegacy/postgresql
+  tag: 16.6.0-debian-12-r2
+global:
+  security:
+    allowInsecureImages: true
+auth:
+  username: ibstatus
+  database: ibstatus
+  existingSecret: ib-status-db        # SealedSecret in envs/prod, unsealed in-cluster
+  secretKeys:
+    adminPasswordKey: postgres-password
+    userPasswordKey: password
+networkPolicy:
+  enabled: false                       # the ib-status chart's db-access policy applies
+primary:
+  networkPolicy:
+    enabled: false
+  podSecurityContext:
+    fsGroup: 10001
+  containerSecurityContext:
+    runAsUser: 10001
+    runAsGroup: 10001
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  persistence:
+    size: 4Gi

@@ -1,0 +1,35 @@
+# dev follows whatever is merged to main and auto-syncs.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ib-status-dev
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/israelb014/ib-status.git
+      targetRevision: v1.0.0 # ib-status-version
+      path: deploy/helm/ib-status
+      helm:
+        releaseName: ib-status
+        valueFiles:
+          - $values/envs/dev/values.yaml
+    - repoURL: https://github.com/israelb014/ib-gitops.git
+      targetRevision: main # gitops-revision
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ib-status-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

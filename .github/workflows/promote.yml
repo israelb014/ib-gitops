@@ -1,0 +1,66 @@
+name: promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: ib-status release tag to promote (e.g. v1.1.0)
+        required: true
+      environment:
+        description: Target environment
+        type: choice
+        options: [prod, dev]
+        default: prod
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: promote-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  pr:
+    name: Open promotion PR
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Bump pinned tag
+        id: bump
+        env:
+          TAG: ${{ inputs.tag }}
+          ENV: ${{ inputs.environment }}
+        run: |
+          scripts/promote.sh "$TAG" "$ENV" | tee promote.log
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "### Nothing to promote: $ENV is already on $TAG" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Commit and open PR
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ENV: ${{ inputs.environment }}
+        run: |
+          branch="promote/${ENV}-${TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "promote(${ENV}): ib-status ${TAG}"
+          git push -u origin "$branch" --force-with-lease
+          {
+            echo "Promotes **ib-status ${TAG}** to **${ENV}**."
+            echo
+            echo '```'
+            cat promote.log
+            echo '```'
+            echo
+            echo "Once merged, Argo CD auto-syncs \`ib-status-${ENV}\` (selfHeal on)."
+            echo "Release notes: https://github.com/israelb014/ib-status/releases/tag/${TAG}"
+          } > body.md
+          url=$(gh pr create --base main --head "$branch" --title "promote(${ENV}): ib-status ${TAG}" --body-file body.md)
+          echo "### Opened $url" >> "$GITHUB_STEP_SUMMARY"

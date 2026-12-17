@@ -1,0 +1,16 @@
+rendered/
+ib-status/
+platform/tests/rules.generated.yaml
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+*.tgz
+.env
+*.key
+*.pem
+kubeconfig*
+.idea/
+.vscode/
+.DS_Store

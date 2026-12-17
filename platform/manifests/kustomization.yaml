@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - prometheusrules.yaml
+  - ntfy-bridge.yaml
+configMapGenerator:
+  - name: ib-status-logs-metrics-dashboard
+    files:
+      - dashboards/ib-status-logs-metrics.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"

@@ -1,0 +1,11 @@
+# Kustomize overlay for ib-status-dev. CI appends db-secret.sealed.yaml here
+# (sealed against the cluster's own controller) before Argo CD syncs it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ib-status-dev
+labels:
+  - pairs:
+      ib-gitops/env: dev
+    includeSelectors: false
+resources:
+  - ../base

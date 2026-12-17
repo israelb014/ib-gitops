@@ -1,0 +1,68 @@
+# Alertmanager webhook -> ntfy.sh/ib-gitops-alerts-x9q4 (image built from bridge/).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ntfy-bridge-config
+data:
+  NTFY_URL: https://ntfy.sh/ib-gitops-alerts-x9q4
+  # CI e2e flips this to "true" so test alerts are logged, not published.
+  DRY_RUN: "false"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ntfy-bridge
+  labels:
+    app.kubernetes.io/name: ntfy-bridge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ntfy-bridge
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ntfy-bridge
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: bridge
+          image: ghcr.io/israelb014/ib-gitops-ntfy-bridge:1.0.0
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ntfy-bridge-config
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 5m, memory: 24Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ntfy-bridge
+  labels:
+    app.kubernetes.io/name: ntfy-bridge
+spec:
+  selector:
+    app.kubernetes.io/name: ntfy-bridge
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

@@ -1,0 +1,191 @@
+name: e2e
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 3 * * 2" # weekly, Tuesday 03:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write   # pushes a throwaway e2e/<run-id> branch holding the sealed secrets
+  packages: read
+
+concurrency:
+  group: e2e
+  cancel-in-progress: false
+
+env:
+  CLUSTER: ib-gitops
+  KIND_VERSION: v0.33.0
+  HELM_VERSION: v3.16.4
+  ARGOCD_CHART_VERSION: 10.20.12
+  SEALED_SECRETS_CHART_VERSION: 2.22.0
+  IB_STATUS_REF: v1.0.0
+  IB_STATUS_IMAGE_TAG: 1.0.0   # chart appVersion of ib-status v1.0.0
+  BRIDGE_IMAGE: ghcr.io/israelb014/ib-gitops-ntfy-bridge:1.0.0
+
+jobs:
+  gitops:
+    name: Argo CD on kind - dev + prod
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check out ib-status ${{ env.IB_STATUS_REF }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: israelb014/ib-status
+          ref: ${{ env.IB_STATUS_REF }}
+          path: ib-status
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build ib-status images with the exact names the chart expects
+        run: |
+          for svc in api worker web; do
+            docker buildx build --load \
+              -f "ib-status/services/${svc}/Dockerfile" \
+              -t "ghcr.io/israelb014/ib-status-${svc}:${IB_STATUS_IMAGE_TAG}" ib-status
+          done
+
+      - name: Build ntfy bridge image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: bridge
+          load: true
+          tags: ${{ env.BRIDGE_IMAGE }}
+          cache-from: type=gha,scope=bridge
+          cache-to: type=gha,scope=bridge,mode=max
+
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: ${{ env.KIND_VERSION }}
+          cluster_name: ${{ env.CLUSTER }}
+          config: kind/kind-config.yaml
+          wait: 120s
+
+      - name: Load images into kind
+        run: |
+          for img in ghcr.io/israelb014/ib-status-{api,worker,web}:${IB_STATUS_IMAGE_TAG} "$BRIDGE_IMAGE"; do
+            kind load docker-image --name "$CLUSTER" "$img"
+          done
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin
+          key: tools-${{ hashFiles('scripts/install-tools.sh') }}
+      - run: scripts/install-tools.sh
+
+      - name: Bootstrap Argo CD and the Sealed Secrets controller (Helm, once)
+        run: |
+          helm repo add argo https://argoproj.github.io/argo-helm
+          helm repo add sealed-secrets https://bitnami.github.io/sealed-secrets
+          helm upgrade --install argocd argo/argo-cd --version "$ARGOCD_CHART_VERSION" \
+            -n argocd --create-namespace -f argocd/values.yaml --wait --timeout 10m
+          # Same release name/values as argocd/apps/02-sealed-secrets.yaml: Argo CD adopts it.
+          helm upgrade --install sealed-secrets sealed-secrets/sealed-secrets --version "$SEALED_SECRETS_CHART_VERSION" \
+            -n kube-system -f platform/values/sealed-secrets.yaml --wait --timeout 5m
+
+      - name: Seal DB passwords against the in-cluster controller and push an e2e branch
+        id: branch
+        run: |
+          BR="e2e/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "name=$BR" >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BR"
+          sed -i "s|targetRevision: main # gitops-revision|targetRevision: ${BR} # gitops-revision|" argocd/root.yaml argocd/apps/*.yaml
+          # Test alerts must not reach the public ntfy topic.
+          sed -i 's|  DRY_RUN: "false"|  DRY_RUN: "true"|' platform/manifests/ntfy-bridge.yaml
+          scripts/seal-secrets.sh dev prod
+          if grep -rq "^kind: Secret$" envs/; then echo "plaintext Secret found"; exit 1; fi
+          git add -A argocd envs platform
+          git commit -q -m "e2e: point Argo CD at ${BR}, sealed secrets for this cluster"
+          git push -q origin "$BR"
+
+      - name: Apply the root app (app of apps)
+        run: kubectl apply -n argocd -f argocd/root.yaml
+
+      - name: Wait for every Application to be Synced and Healthy
+        run: scripts/wait-apps.sh 1800
+
+      - name: Smoke test dev and prod through the ingress
+        run: |
+          for host in ib-status-dev.localtest.me ib-status.localtest.me; do
+            for i in $(seq 1 30); do
+              body=$(curl -fsS -H "Host: $host" http://localhost/healthz || true)
+              [[ "$body" == *'"ok"'* ]] && break
+              sleep 5
+            done
+            echo "$host /healthz -> $body"
+            [[ "$body" == *'"ok"'* ]]
+            curl -fsS -H "Host: $host" http://localhost/readyz | tee /dev/stderr | grep -q '"database":"up"'
+          done
+
+      - name: Verify environment shape (replicas, HPA, PDB, dev debug logging)
+        run: |
+          kubectl -n ib-status-prod get hpa ib-status-api -o jsonpath='{.spec.minReplicas}' | grep -qx 3
+          kubectl -n ib-status-prod get pdb ib-status-api
+          kubectl -n ib-status-prod rollout status deploy/ib-status-api --timeout=120s
+          test "$(kubectl -n ib-status-prod get deploy ib-status-api -o jsonpath='{.status.readyReplicas}')" -ge 3
+          test "$(kubectl -n ib-status-dev get deploy ib-status-api -o jsonpath='{.status.readyReplicas}')" -eq 1
+          if kubectl -n ib-status-dev get hpa ib-status-api 2>/dev/null; then echo "dev must not have an HPA"; exit 1; fi
+          kubectl -n ib-status-dev get pods -l app.kubernetes.io/component=api \
+            -o jsonpath='{.items[0].spec.containers[0].env}' | grep -q UVICORN_LOG_LEVEL
+          echo "dev api pod has UVICORN_LOG_LEVEL=debug (Kyverno MutatingPolicy)"
+
+      - name: Kyverno blocks a non-compliant pod
+        run: |
+          if out=$(kubectl -n ib-status-prod run e2e-bad --image=docker.io/library/nginx:1.27 --restart=Never 2>&1); then
+            echo "pod was admitted: $out"; exit 1
+          fi
+          echo "$out"
+          grep -qi "restrict-image-registries\|Image not allowed" <<<"$out"
+
+      - name: Loki has ib-status api logs
+        run: scripts/verify-loki.sh
+
+      - name: Test alert reaches Alertmanager and the ntfy bridge
+        run: scripts/verify-alert.sh
+
+      - name: Summary
+        if: always()
+        run: |
+          kubectl -n argocd get applications.argoproj.io || true
+          kubectl get all -n ib-status-dev || true
+          kubectl get all -n ib-status-prod || true
+          {
+            echo "### Argo CD applications"
+            echo '```'
+            kubectl -n argocd get applications.argoproj.io 2>&1 || true
+            echo '```'
+            echo "### ib-status-prod"
+            echo '```'
+            kubectl get deploy,sts,hpa,pdb,ingress,sealedsecrets -n ib-status-prod 2>&1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Debug on failure
+        if: failure()
+        run: |
+          kubectl -n argocd get applications.argoproj.io -o yaml | grep -A25 "^  status:" | head -400 || true
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -100 || true
+          for ns in ib-status-dev ib-status-prod; do kubectl -n $ns describe pods | tail -80 || true; done
+          kubectl -n argocd logs deploy/argocd-repo-server --tail=100 || true
+          kubectl -n argocd logs statefulset/argocd-application-controller --tail=150 || true
+
+      - name: Delete the e2e branch
+        if: always() && steps.branch.outputs.name != ''
+        run: git push -q origin --delete "${{ steps.branch.outputs.name }}" || true
+
+      - name: Delete kind cluster
+        if: always()
+        run: kind delete cluster --name "$CLUSTER" || true

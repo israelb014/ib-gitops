@@ -1,0 +1,22 @@
+# Namespace labels used by namespaceSelector in the policies.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Values
+metadata:
+  name: namespaces
+namespaceSelector:
+  - name: ib-status-dev
+    labels:
+      kubernetes.io/metadata.name: ib-status-dev
+      ib-gitops/policy: enforced
+      ib-gitops/env: dev
+  - name: ib-status-prod
+    labels:
+      kubernetes.io/metadata.name: ib-status-prod
+      ib-gitops/policy: enforced
+      ib-gitops/env: prod
+  - name: monitoring
+    labels:
+      kubernetes.io/metadata.name: monitoring
+  - name: kube-system
+    labels:
+      kubernetes.io/metadata.name: kube-system

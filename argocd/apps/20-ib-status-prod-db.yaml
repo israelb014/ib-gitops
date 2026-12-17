@@ -1,0 +1,48 @@
+# PostgreSQL for ib-status-prod plus the env's Kustomize overlay (namespace
+# policy label, SealedSecret with the DB passwords, LimitRange).
+# It is a separate Application in an earlier wave so the DB exists before the
+# app's Alembic migration Job (a PreSync hook in Argo CD) runs.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ib-status-prod-db
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/israelb014/ib-gitops.git
+      targetRevision: main # gitops-revision
+      path: envs/prod
+    - repoURL: registry-1.docker.io/bitnamicharts
+      chart: postgresql
+      targetRevision: 15.5.38
+      helm:
+        # Same release name the ib-status chart expects: host ib-status-postgresql,
+        # labels matched by the chart's db-access NetworkPolicy.
+        releaseName: ib-status
+        valueFiles:
+          - $values/envs/prod/postgresql-values.yaml
+    - repoURL: https://github.com/israelb014/ib-gitops.git
+      targetRevision: main # gitops-revision
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ib-status-prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    managedNamespaceMetadata:
+      labels:
+        ib-gitops/policy: enforced
+        ib-gitops/env: prod
+    retry:
+      limit: 10
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

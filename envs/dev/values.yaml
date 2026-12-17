@@ -1,0 +1,34 @@
+# ib-status chart values for dev (rendered by Argo CD from ib-status v1.0.0).
+database:
+  existingSecret: ib-status-db
+  createSecret: false
+postgresql:
+  enabled: false            # PostgreSQL is the separate ib-status-dev-db Application
+
+api:
+  replicas: 1
+  autoscaling:
+    enabled: false
+  pdb:
+    enabled: false
+  resources:
+    requests: { cpu: 25m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 192Mi }
+
+worker:
+  replicas: 1
+
+web:
+  replicas: 1
+
+# Debug logging: the v1.0.0 chart has no log-level value, so the Kyverno policy
+# policies/dev-debug-logging.yaml injects UVICORN_LOG_LEVEL=debug into dev api pods.
+
+ingress:
+  host: ib-status-dev.localtest.me
+  exposeMetrics: true
+
+serviceMonitor:
+  enabled: true
+grafanaDashboard:
+  enabled: false            # platform/manifests ships a combined logs+metrics dashboard

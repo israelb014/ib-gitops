@@ -1,0 +1,57 @@
+# Argo CD (argo/argo-cd chart) values used to bootstrap the cluster.
+# Installed once with Helm; from then on Argo CD manages everything else from Git.
+global:
+  domain: argocd.localtest.me
+
+configs:
+  params:
+    server.insecure: true          # TLS is terminated at the ingress in real setups
+    application.namespaces: ""
+  cm:
+    # Annotation tracking keeps Helm's app.kubernetes.io/instance labels intact.
+    application.resourceTrackingMethod: annotation
+    timeout.reconciliation: 60s
+    # Give Application resources a health status so app-of-apps sync waves
+    # wait for each child app to be Healthy before starting the next wave.
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil and obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+        if obj.status.health.message ~= nil then
+          hs.message = obj.status.health.message
+        end
+      end
+      return hs
+  repositories:
+    # The Bitnami PostgreSQL chart is served from an OCI registry.
+    bitnami-oci:
+      type: helm
+      name: bitnamicharts
+      url: registry-1.docker.io/bitnamicharts
+      enableOCI: "true"
+
+dex:
+  enabled: false
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 1
+
+controller:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+repoServer:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+server:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+redis:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }

@@ -1,0 +1,38 @@
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: dev-debug-logging
+  annotations:
+    policies.kyverno.io/title: Debug logging in dev
+    policies.kyverno.io/severity: low
+    policies.kyverno.io/description: >-
+      ib-status v1.0.0's chart has no log-level setting. In dev only, this sets
+      UVICORN_LOG_LEVEL=debug on api Pods at admission. Pods are not tracked by
+      Argo CD, so the Deployment stays Synced (no drift).
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+    namespaceSelector:
+      matchLabels:
+        ib-gitops/env: dev
+    objectSelector:
+      matchLabels:
+        app.kubernetes.io/component: api
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              containers: [
+                Object.spec.containers{
+                  name: "api",
+                  env: [Object.spec.containers.env{name: "UVICORN_LOG_LEVEL", value: "debug"}]
+                }
+              ]
+            }
+          }

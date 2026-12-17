@@ -1,0 +1,115 @@
+# Sample pods for `kyverno test policies/tests`.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: good-api
+  namespace: ib-status-dev
+  labels:
+    app.kubernetes.io/component: api
+spec:
+  containers:
+    - name: api
+      image: ghcr.io/israelb014/ib-status-api:1.0.0
+      resources:
+        limits: { cpu: 250m, memory: 192Mi }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: good-postgres
+  namespace: ib-status-prod
+spec:
+  containers:
+    - name: postgresql
+      image: docker.io/bitnamilegacy/postgresql:16.6.0-debian-12-r2
+      resources:
+        limits: { cpu: "1", memory: 512Mi }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad-privileged
+  namespace: ib-status-dev
+spec:
+  containers:
+    - name: c
+      image: ghcr.io/israelb014/ib-status-api:1.0.0
+      securityContext:
+        privileged: true
+      resources:
+        limits: { cpu: 100m, memory: 64Mi }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad-no-limits
+  namespace: ib-status-prod
+spec:
+  containers:
+    - name: c
+      image: ghcr.io/israelb014/ib-status-api:1.0.0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad-registry
+  namespace: ib-status-prod
+spec:
+  containers:
+    - name: c
+      image: docker.io/library/nginx:1.27
+      resources:
+        limits: { cpu: 100m, memory: 64Mi }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad-init-registry
+  namespace: ib-status-dev
+spec:
+  initContainers:
+    - name: init
+      image: busybox:1.37
+      resources:
+        limits: { cpu: 100m, memory: 64Mi }
+  containers:
+    - name: c
+      image: ghcr.io/israelb014/ib-status-api:1.0.0
+      resources:
+        limits: { cpu: 100m, memory: 64Mi }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: other-namespace-anything
+  namespace: monitoring
+spec:
+  containers:
+    - name: c
+      image: quay.io/prometheus/prometheus:v3.5.0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privileged-in-kube-system
+  namespace: kube-system
+spec:
+  containers:
+    - name: c
+      image: registry.k8s.io/kube-proxy:v1.31.0
+      securityContext:
+        privileged: true
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: prod-api
+  namespace: ib-status-prod
+  labels:
+    app.kubernetes.io/component: api
+spec:
+  containers:
+    - name: api
+      image: ghcr.io/israelb014/ib-status-api:1.0.0
+      resources:
+        limits: { cpu: 250m, memory: 192Mi }

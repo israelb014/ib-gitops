@@ -1,0 +1,22 @@
+# Single-replica Kyverno for a one-node cluster.
+admissionController:
+  replicas: 1
+  container:
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 384Mi }
+backgroundController:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+cleanupController:
+  enabled: false
+reportsController:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+config:
+  # Never let policies touch the control plane or Kyverno itself.
+  resourceFiltersExcludeNamespaces:
+    - kube-system
+    - kyverno

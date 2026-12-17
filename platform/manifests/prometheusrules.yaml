@@ -1,0 +1,45 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ib-status-alerts
+  labels:
+    app.kubernetes.io/part-of: ib-gitops
+spec:
+  groups:
+    - name: ib-status
+      rules:
+        - alert: TargetDown
+          # A site monitored by ib-status has failed every check for 5 minutes.
+          expr: max by (namespace, target) (ibstatus_target_up) == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.target }} is down (seen from {{ $labels.namespace }})"
+            description: "ib-status reports {{ $labels.target }} down for more than 5 minutes."
+            runbook_url: https://github.com/israelb014/ib-gitops/blob/main/docs/RUNBOOK.md#alerts
+        - alert: ApiHighLatency
+          # p95 of requests to the ib-status API through ingress-nginx.
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le, exported_namespace) (
+                rate(nginx_ingress_controller_request_duration_seconds_bucket{ingress="ib-status", path=~"/api.*"}[5m])
+              )
+            ) > 2
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "ib-status API p95 latency above 2s in {{ $labels.exported_namespace }}"
+            description: "p95 is {{ $value | humanizeDuration }} over the last 10 minutes."
+            runbook_url: https://github.com/israelb014/ib-gitops/blob/main/docs/RUNBOOK.md#alerts
+        - alert: PodCrashLooping
+          expr: |
+            max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff", namespace=~"ib-status-.*"}[5m]) >= 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) is crash looping"
+            description: "Container has been in CrashLoopBackOff for more than 5 minutes."
+            runbook_url: https://github.com/israelb014/ib-gitops/blob/main/docs/RUNBOOK.md#alerts

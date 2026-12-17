@@ -1,0 +1,63 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: ib-gitops-policies
+policies:
+  - ../disallow-privileged.yaml
+  - ../require-limits.yaml
+  - ../restrict-image-registries.yaml
+  - ../dev-debug-logging.yaml
+resources:
+  - resources.yaml
+variables: namespaces.yaml
+results:
+  # disallow-privileged
+  - policy: disallow-privileged
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [good-api, good-postgres, bad-no-limits, bad-registry, other-namespace-anything]
+    result: pass
+  - policy: disallow-privileged
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [bad-privileged]
+    result: fail
+  # require-resource-limits
+  - policy: require-resource-limits
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [good-api, good-postgres, bad-privileged, bad-registry, bad-init-registry]
+    result: pass
+  - policy: require-resource-limits
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [bad-no-limits]
+    result: fail
+  # restrict-image-registries
+  - policy: restrict-image-registries
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [good-api, good-postgres, bad-privileged, bad-no-limits]
+    result: pass
+  - policy: restrict-image-registries
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [bad-registry, bad-init-registry]
+    result: fail
+  # dev-debug-logging (mutation: dev api pods only)
+  - policy: dev-debug-logging
+    isMutatingPolicy: true
+    kind: Pod
+    resources: [good-api]
+    patchedResources: patched-good-api.yaml
+    result: pass
+  - policy: dev-debug-logging
+    isMutatingPolicy: true
+    kind: Pod
+    resources: [prod-api]
+    result: skip
+  - policy: disallow-privileged
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [privileged-in-kube-system]
+    result: skip

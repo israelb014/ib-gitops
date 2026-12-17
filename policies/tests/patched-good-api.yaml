@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: good-api
+  namespace: ib-status-dev
+  labels:
+    app.kubernetes.io/component: api
+spec:
+  containers:
+    - name: api
+      image: ghcr.io/israelb014/ib-status-api:1.0.0
+      env:
+        - name: UVICORN_LOG_LEVEL
+          value: debug
+      resources:
+        limits: { cpu: 250m, memory: 192Mi }
