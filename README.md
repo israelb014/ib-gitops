@@ -153,6 +153,12 @@ The e2e workflow:
 
 See [docs/RUNBOOK.md](docs/RUNBOOK.md) for operations.
 
+## Related projects
+
+- [ib-status](https://github.com/israelb014/ib-status) — the application this repo deploys (FastAPI, worker, Postgres, Helm chart, Terraform)
+- [ib-ansible](https://github.com/israelb014/ib-ansible) — Ansible collection for a hardened, monitored, backed-up Linux baseline
+- [ib-aws](https://github.com/israelb014/ib-aws) — the same monitor as serverless AWS in Terraform, tested against an emulator
+
 ## License
 
 [MIT](LICENSE)
