@@ -63,7 +63,9 @@ flowchart TB
 
 PostgreSQL is a separate Application (same Helm release name, `postgresql.enabled=false` in the
 app) because Argo CD maps the chart's `pre-upgrade` migration hook to PreSync. That hook must find
-the database already running.
+the database already running. For the same reason the `ib-status` ServiceAccount lives in the db Application
+(`envs/base/serviceaccount.yaml`, chart `serviceAccount.create=false`): the PreSync Job runs before
+the chart's own resources exist.
 
 ## Repository layout
 

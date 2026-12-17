@@ -2,6 +2,9 @@
 database:
   existingSecret: ib-status-db
   createSecret: false
+serviceAccount:
+  create: false             # created by the db Application (envs/base) so the PreSync migration Job can use it
+  name: ib-status
 postgresql:
   enabled: false            # PostgreSQL is the separate ib-status-dev-db Application
 
