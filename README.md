@@ -37,9 +37,9 @@ flowchart TB
     rel([ib-status release vX.Y.Z]) -->|promote.yml opens PR| git
     subgraph kind["Kubernetes cluster (kind in CI)"]
       argo[Argo CD] -->|watches| git
-      argo -->|"wave -3"| base["ingress-nginx · metrics-server<br/>Sealed Secrets · Kyverno"]
+      argo -->|"wave -3"| base["metrics-server<br/>Sealed Secrets · Kyverno"]
       argo -->|"wave -2"| kps["kube-prometheus-stack<br/>Prometheus · Alertmanager · Grafana"]
-      argo -->|"wave -1"| obs["Loki · Alloy · Kyverno policies<br/>PrometheusRules · ntfy bridge · dashboard"]
+      argo -->|"wave -1"| obs["ingress-nginx · Loki · Alloy<br/>Kyverno policies · PrometheusRules<br/>ntfy bridge · dashboard"]
       argo -->|"wave 1"| db["PostgreSQL (Bitnami) +<br/>SealedSecret per env"]
       argo -->|"wave 2"| app["ib-status chart @ v1.0.0<br/>dev: 1 replica, debug<br/>prod: api x3, HPA, PDB"]
       alloy[Alloy] -->|pod logs| loki[(Loki)]
@@ -55,9 +55,9 @@ flowchart TB
 
 | Wave | Applications | Why this order |
 |---|---|---|
-| -3 | metrics-server, ingress-nginx, sealed-secrets, kyverno | CRDs, webhooks and controllers everything else relies on |
+| -3 | metrics-server, sealed-secrets, kyverno | CRDs, webhooks and controllers everything else relies on |
 | -2 | kube-prometheus-stack | ServiceMonitor/PrometheusRule CRDs |
-| -1 | loki, alloy, kyverno-policies, platform | Need the CRDs above |
+| -1 | ingress-nginx, loki, alloy, kyverno-policies, platform | Need the ServiceMonitor/PrometheusRule CRDs above |
 | 1 | ib-status-dev-db, ib-status-prod-db | Namespace, SealedSecret, PostgreSQL |
 | 2 | ib-status-dev, ib-status-prod | Need the DB: Argo CD runs the chart's Alembic Job as a PreSync hook |
 
